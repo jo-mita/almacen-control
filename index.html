@@ -251,6 +251,7 @@ input[type=file]{display:none}
         <div style="display:flex;gap:6px;align-items:center;flex:1;justify-content:flex-end">
           <input class="sbox" type="text" id="searchBox" placeholder="🔍 Buscar..." oninput="renderPersonas(this.value)" style="max-width:160px">
           <button class="csv-btn" onclick="exportCSV()">⬇️ CSV</button>
+        <button class="csv-btn" onclick="exportPDF()" style="background:#e63946;color:#fff;border-color:#e63946">📄 PDF</button>
         </div>
       </div>
       <div id="listPersonas"></div>
@@ -281,6 +282,7 @@ input[type=file]{display:none}
 
 <div class="toast" id="toast"></div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <!-- Firebase SDK -->
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
@@ -605,6 +607,87 @@ function refresh(){
   var q=document.getElementById('searchBox')?document.getElementById('searchBox').value:'';
   renderPersonas(q); renderPendientes(); renderHistorial();
 }
+
+window.exportPDF = function(){
+  if(!records.length){ showToast('⚠️ Sin registros para exportar'); return; }
+  showToast('📄 Generando PDF...');
+  var { jsPDF } = window.jspdf;
+  var doc = new jsPDF({ orientation:'portrait', unit:'mm', format:'a4' });
+  var pageW = 210, margin = 14, y = 20;
+
+  // Header
+  doc.setFillColor(27,67,50);
+  doc.rect(0,0,pageW,24,'F');
+  doc.setTextColor(255,255,255);
+  doc.setFontSize(16); doc.setFont('helvetica','bold');
+  doc.text('Control de Almacen', margin, 14);
+  doc.setFontSize(9); doc.setFont('helvetica','normal');
+  doc.text('Generado: '+new Date().toLocaleDateString('es-DO')+' '+new Date().toLocaleTimeString('es-DO',{hour:'2-digit',minute:'2-digit'}), pageW-margin, 14, {align:'right'});
+  doc.text('Total registros: '+records.length+' | Pendientes: '+records.filter(function(r){return r.status==='pendiente';}).length+' | Devueltos: '+records.filter(function(r){return r.status==='devuelto';}).length, margin, 20);
+
+  y = 34;
+  doc.setTextColor(0,0,0);
+
+  records.forEach(function(r, i){
+    if(y > 265){ doc.addPage(); y = 20; }
+
+    // Card background
+    var cardH = r.comentario ? 32 : 26;
+    var isDone = r.status === 'devuelto';
+    doc.setFillColor(isDone ? 240 : 255, isDone ? 253 : 251, isDone ? 244 : 235);
+    doc.roundedRect(margin, y, pageW-margin*2, cardH, 2, 2, 'F');
+
+    // Status bar
+    doc.setFillColor(isDone ? 22 : 217, isDone ? 163 : 119, isDone ? 74 : 6);
+    doc.rect(margin, y, 3, cardH, 'F');
+
+    // Name
+    doc.setFontSize(11); doc.setFont('helvetica','bold');
+    doc.setTextColor(27,67,50);
+    doc.text((i+1)+'. '+(r.nombre||'')+' '+(r.apellido||''), margin+6, y+7);
+
+    // Status badge
+    doc.setFontSize(8); doc.setFont('helvetica','bold');
+    doc.setTextColor(isDone ? 22 : 146, isDone ? 163 : 64, isDone ? 74 : 0);
+    doc.text(isDone ? '✓ DEVUELTO' : '⏳ PENDIENTE', pageW-margin-2, y+7, {align:'right'});
+
+    // Details line 1
+    doc.setFontSize(8.5); doc.setFont('helvetica','normal');
+    doc.setTextColor(80,80,80);
+    var line1 = [];
+    if(r.zona) line1.push('Zona: '+r.zona);
+    if(r.iglesia) line1.push('Iglesia: '+r.iglesia);
+    if(r.club) line1.push('Club: '+r.club);
+    if(r.tel) line1.push('Tel: '+r.tel);
+    doc.text(line1.join('  |  '), margin+6, y+13);
+
+    // Date
+    doc.setFontSize(8); doc.setTextColor(120,120,120);
+    doc.text('Registrado: '+fmtDate(r.timestamp)+' '+fmtTime(r.timestamp)+(isDone ? '  |  Devuelto: '+fmtDate(r.retTimestamp)+' '+fmtTime(r.retTimestamp) : ''), margin+6, y+19);
+
+    // Products
+    if(r.comentario){
+      doc.setFontSize(8.5); doc.setFont('helvetica','italic');
+      doc.setTextColor(44,44,44);
+      var prodText = 'Productos: '+(r.comentario||'');
+      var lines = doc.splitTextToSize(prodText, pageW-margin*2-10);
+      doc.text(lines[0], margin+6, y+25);
+    }
+
+    y += cardH + 4;
+  });
+
+  // Footer on each page
+  var totalPages = doc.internal.getNumberOfPages();
+  for(var p=1; p<=totalPages; p++){
+    doc.setPage(p);
+    doc.setFontSize(8); doc.setTextColor(150,150,150);
+    doc.text('Pagina '+p+' de '+totalPages, pageW/2, 292, {align:'center'});
+  }
+
+  doc.save('almacen_lista_'+new Date().toLocaleDateString('es-DO').replace(/\//g,'-')+'.pdf');
+  showToast('✅ PDF descargado');
+};
 </script>
 </body>
 </html>
